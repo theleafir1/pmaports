@@ -1,0 +1,5 @@
+#!/bin/sh
+s=/usr/share/qcom/sm7325/Realme/lunaa/sensors
+# the stock registry records this mtime for every config file
+touch -d @1230768000 "$s"/config/*.json
+exit 0
