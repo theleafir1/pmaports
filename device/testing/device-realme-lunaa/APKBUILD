@@ -1,0 +1,59 @@
+# Reference: <https://postmarketos.org/devicepkg>
+maintainer=""
+pkgname=device-realme-lunaa
+pkgver=1
+pkgrel=1
+pkgdesc="Realme GT Master"
+url="https://postmarketos.org"
+arch="aarch64"
+license="MIT"
+depends="
+    alsa-ucm-conf-qcom-sc7280
+	firmware-realme-lunaa
+	firmware-qcom-adreno-a660
+	hexagonrpcd>=0.3.2-r3
+	linux-firmware-ath11k
+	linux-firmware-qca
+	linux-postmarketos-qcom-sc7280
+	make-dynpart-mappings
+	mkbootimg
+	postmarketos-base
+	soc-qcom
+	soc-qcom-modem
+	soc-qcom-qbootctl
+    systemd-boot
+	unl0kr-fbforcerefresh
+"
+makedepends="devicepkg-dev"
+subpackages="$pkgname-openrc"
+install="$pkgname-openrc.post-install $pkgname-openrc.post-upgrade"
+source="
+	81-libssc-realme-lunaa.rules
+	deviceinfo
+	modules-initfs
+	"
+options="!archcheck !check"
+
+build() {
+	devicepkg_build $startdir $pkgname
+}
+
+package() {
+	devicepkg_package $startdir $pkgname
+
+	install -Dm644 "$srcdir"/81-libssc-realme-lunaa.rules \
+		"$pkgdir"/usr/lib/udev/rules.d/81-libssc-realme-lunaa.rules
+}
+
+openrc() {
+	install_if="$pkgname=$pkgver-r$pkgrel openrc"
+	depends="hexagonrpcd-openrc openrc"
+
+	mkdir -p "$subpkgdir"
+}
+
+sha512sums="
+2c16ba75e0077b2b1eaefa4c73b287475505a1aeb291ec29316d41cc094277320f9d2aaabfd91eb1dc0f488ab2d61a94faef16e7afe0f1e226779113761b9a37  81-libssc-realme-lunaa.rules
+5a863cb6effe5e1f988a22201ed28108b9640d47413b520d6d1cbff43207a5429a064749cdeca5f1a9632e7aff2c76439c214685f9b182b0b164554da161b651  deviceinfo
+02dd417bc1803fadeaa89edef8c991d856f14f1d9a10fa007c4dfc56f5ed22f3d8942f504b530ab5e61f2d7e8eef89fae4f2d787897ce9cbe6c459dc1bce7c9a  modules-initfs
+"

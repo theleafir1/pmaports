@@ -1,0 +1,37 @@
+maintainer=""
+pkgname=firmware-realme-lunaa
+pkgver=1
+pkgrel=6
+install="$pkgname.post-install $pkgname.post-upgrade"
+pkgdesc="Firmware for Realme GT Master Edition"
+url="https://github.com/theleafir1/firmware-realme-lunaa"
+arch="aarch64"
+license="proprietary"
+options="!check !strip !archcheck !tracedeps pmb:cross-native"
+
+_commit="c2f3e9fcbdc4798f411009b37d572bbc432ac2c5"
+
+source="$pkgname-$_commit.tar.gz::https://github.com/theleafir1/firmware-realme-lunaa/archive/$_commit/firmware-realme-lunaa-$_commit.tar.gz"
+builddir="$srcdir/$pkgname-$_commit"
+
+package() {
+	mkdir -p "$pkgdir"
+
+	find . -type f -exec install -Dm644 {} "$pkgdir"/{} \;
+
+	# The stock firmware reads configs from both /vendor and /odm, but
+	# hexagonrpcd does not expose /odm. Merge the two sets into the
+	# vendor config directory.
+	local _sensors="$pkgdir"/usr/share/qcom/sm7325/Realme/lunaa/sensors
+	mv "$_sensors"/odm_config/*.json "$_sensors"/config/
+	rmdir "$_sensors"/odm_config
+	sed -i 's|^file=config=/odm/etc/sensor/config$|file=config=/vendor/etc/sensors/config|' \
+		"$_sensors"/sns_reg.conf
+
+	# Copy of /mnt/vendor/persist/sensors/registry/sns_reg_version
+	printf 'version=4\0' > "$_sensors"/registry/sns_reg_version
+}
+
+sha512sums="
+1937e9ee02033a450752fd9994c4865ab108f3633e0d9370d414774c53ff01729026ffabfbd559e5de45693ddd64a31072f7b37aa18edaa03d2c777fb6e3de4f  firmware-realme-lunaa-c2f3e9fcbdc4798f411009b37d572bbc432ac2c5.tar.gz
+"

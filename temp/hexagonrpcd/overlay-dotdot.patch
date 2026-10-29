@@ -1,0 +1,169 @@
+diff -ru -x out a/data/hexagonrpcd-adsp-sensorspd.service.in c/data/hexagonrpcd-adsp-sensorspd.service.in
+--- a/data/hexagonrpcd-adsp-sensorspd.service.in	2026-12-25 05:34:55.654016497 +0000
++++ c/data/hexagonrpcd-adsp-sensorspd.service.in	2026-12-25 05:34:55.687194607 +0000
+@@ -7,7 +7,8 @@
+ ConditionPathExists=/dev/fastrpc-adsp
+ 
+ [Service]
+-ExecStart=@bindir@/hexagonrpcd -f /dev/fastrpc-adsp -d adsp -s
++ExecStart=@bindir@/hexagonrpcd -f /dev/fastrpc-adsp -d adsp -s -O /var/lib/hexagonrpcd
++StateDirectory=hexagonrpcd
+ Restart=always
+ RestartSec=3
+ User=fastrpc
+diff -ru -x out a/hexagonrpcd/apps_std.c c/hexagonrpcd/apps_std.c
+--- a/hexagonrpcd/apps_std.c	2026-12-25 05:34:55.654096077 +0000
++++ c/hexagonrpcd/apps_std.c	2026-12-25 06:32:22.031027511 +0000
+@@ -172,10 +172,10 @@
+ 	uint32_t *out = outbufs[0].p;
+ 	int fd;
+ 
+-	fd = hexagonfs_openat(ctx->fds, ctx->rootfd, ctx->rootfd, inbufs[0].p);
++	fd = hexagonfs_openat(ctx->fds, ctx->rootfd, ctx->rootfd, inbufs[1].p);
+ 	if (fd < 0) {
+ 		fprintf(stderr, "Could not open %s: %s\n",
+-				(const char *) inbufs[0].p, strerror(errno));
++				(const char *) inbufs[1].p, strerror(errno));
+ 		return AEE_EFAILED;
+ 	}
+ 
+@@ -190,7 +190,7 @@
+ 				   struct fastrpc_io_buffer *outbufs)
+ {
+ 	struct apps_std_ctx *ctx = data;
+-	const uint32_t *fd = inbufs[0].p;
++	const uint32_t *fd = (const uint32_t *) inbufs[0].p + 1;
+ 
+ 	return hexagonfs_close(ctx->fds, *fd) ? AEE_EFAILED : 0;
+ }
+@@ -208,28 +208,28 @@
+ 	 * Write modes were only observed through fopen_with_env (method 19);
+ 	 * this method stays read-only.
+ 	 */
+-	rw_mode = ((const char *) inbufs[3].p)[0];
++	rw_mode = ((const char *) inbufs[4].p)[0];
+ 	if (rw_mode == 'w' || rw_mode == 'a')
+ 		fprintf(stderr, "Opening %s for writing (writes are discarded)\n",
+-				(const char *) inbufs[2].p);
++				(const char *) inbufs[3].p);
+ 
+-	if (!strcmp(inbufs[0].p, "ADSP_LIBRARY_PATH")) {
++	if (!strcmp(inbufs[1].p, "ADSP_LIBRARY_PATH")) {
+ 		dirfd = ctx->adsp_library_dirfd;
+-	} else if (!strcmp(inbufs[0].p, "ADSP_AVS_CFG_PATH")) {
++	} else if (!strcmp(inbufs[1].p, "ADSP_AVS_CFG_PATH")) {
+ 		dirfd = ctx->adsp_avs_cfg_dirfd;
+ 	} else {
+ 		fprintf(stderr, "Unknown search directory %s\n",
+-				(const char *) inbufs[0].p);
++				(const char *) inbufs[1].p);
+ 		return AEE_EBADPARM;
+ 	}
+ 
+ 	if (dirfd < 0)
+ 		return AEE_EFAILED;
+ 
+-	fd = hexagonfs_openat(ctx->fds, ctx->rootfd, dirfd, inbufs[2].p);
++	fd = hexagonfs_openat(ctx->fds, ctx->rootfd, dirfd, inbufs[3].p);
+ 	if (fd < 0) {
+ 		fprintf(stderr, "Could not open %s: %s\n",
+-				(const char *) inbufs[2].p, strerror(errno));
++				(const char *) inbufs[3].p, strerror(errno));
+ 		return AEE_EFAILED;
+ 	}
+ 
+@@ -558,7 +558,7 @@
+ 				 struct fastrpc_io_buffer *outbufs)
+ {
+ 	struct apps_std_ctx *ctx = data;
+-	const char *path = inbufs[0].p;
++	const char *path = inbufs[1].p;
+ 
+ 	if (hexagonfs_remove(ctx->fds, ctx->rootfd, ctx->rootfd, path))
+ 		return AEE_EFAILED;
+@@ -571,8 +571,8 @@
+ 				 struct fastrpc_io_buffer *outbufs)
+ {
+ 	struct apps_std_ctx *ctx = data;
+-	const char *from = inbufs[0].p;
+-	const char *to = inbufs[1].p;
++	const char *from = inbufs[1].p;
++	const char *to = inbufs[2].p;
+ 
+ 	return hexagonfs_rename(ctx->fds, ctx->rootfd, ctx->rootfd, from, to)
+ 		? AEE_EFAILED : 0;
+diff -ru -x out a/hexagonrpcd/hexagonfs.c c/hexagonrpcd/hexagonfs.c
+--- a/hexagonrpcd/hexagonfs.c	2026-12-25 05:34:55.654127382 +0000
++++ c/hexagonrpcd/hexagonfs.c	2026-12-25 05:34:55.687464765 +0000
+@@ -163,38 +163,55 @@
+ }
+ 
+ /*
+- * Overlay paths are joined as text and resolved by the kernel, so a ".."
+- * segment would leave the overlay directory.
++ * Lexically resolve "." and ".." in a DSP-visible path. The DSP uses paths
++ * such as "registry/registry/../temp.json". Fail if the path would leave the
++ * root.
+  */
+-static bool has_dotdot_segment(const char *path)
++static int overlay_normalize(const char *in, char *out, size_t size)
+ {
+-	size_t len;
++	size_t len = 0, n;
+ 
+-	while (*path != '\0') {
+-		len = strcspn(path, "/");
+-		if (len == 2 && path[0] == '.' && path[1] == '.')
+-			return true;
+-
+-		path += len;
+-		while (*path == '/')
+-			path++;
++	while (*in) {
++		in += strspn(in, "/");
++		n = strcspn(in, "/");
++
++		if (n == 2 && !strncmp(in, "..", 2)) {
++			if (len == 0)
++				return -EINVAL;
++
++			while (out[--len] != '/')
++				;
++		} else if (n != 0 && !(n == 1 && in[0] == '.')) {
++			if (len + n + 2 > size)
++				return -ENAMETOOLONG;
++
++			out[len++] = '/';
++			memcpy(&out[len], in, n);
++			len += n;
++		}
++
++		in += n;
+ 	}
+ 
+-	return false;
++	out[len] = '\0';
++
++	return 0;
+ }
+ 
+ /* Map a DSP-visible path to the path below the overlay directory. */
+ static int overlay_phys_path(const char *vpath, char *buf, size_t size)
+ {
++	char norm[PATH_MAX];
+ 	int ret;
+ 
+ 	if (!overlay_enabled())
+ 		return -ENOSYS;
+ 
+-	if (has_dotdot_segment(vpath))
+-		return -EINVAL;
++	ret = overlay_normalize(vpath, norm, sizeof(norm));
++	if (ret)
++		return ret;
+ 
+-	ret = snprintf(buf, size, "%s/%s", overlay_root, overlay_relative(vpath));
++	ret = snprintf(buf, size, "%s/%s", overlay_root, overlay_relative(norm));
+ 	if (ret < 0 || (size_t) ret >= size)
+ 		return -ENAMETOOLONG;
+ 
