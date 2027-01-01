@@ -1,0 +1,59 @@
+diff --git a/src/ipa/libipa/camera_sensor_helper.cpp b/src/ipa/libipa/camera_sensor_helper.cpp
+index 359040e..546aa75 100644
+--- a/src/ipa/libipa/camera_sensor_helper.cpp
++++ b/src/ipa/libipa/camera_sensor_helper.cpp
+@@ -616,6 +616,54 @@ public:
+ };
+ REGISTER_CAMERA_SENSOR_HELPER("imx335", CameraSensorHelperImx335)
+ 
++class CameraSensorHelperHi846Wide : public CameraSensorHelper
++{
++public:
++	CameraSensorHelperHi846Wide()
++	{
++		/* 64 at 10 bits, expressed at 16 bits. */
++		blackLevel_ = 4096;
++		gain_ = AnalogueGainLinear{ 1, 16, 0, 16 };
++	}
++};
++REGISTER_CAMERA_SENSOR_HELPER("hi846-wide", CameraSensorHelperHi846Wide)
++
++class CameraSensorHelperImx615Front : public CameraSensorHelper
++{
++public:
++	CameraSensorHelperImx615Front()
++	{
++		/* 64 at 10 bits, expressed at 16 bits. */
++		blackLevel_ = 4096;
++		gain_ = AnalogueGainLinear{ 0, 1024, -1, 1024 };
++	}
++};
++REGISTER_CAMERA_SENSOR_HELPER("imx615-front", CameraSensorHelperImx615Front)
++
++class CameraSensorHelperOv02b10Macro : public CameraSensorHelper
++{
++public:
++	CameraSensorHelperOv02b10Macro()
++	{
++		/* 64 at 10 bits, expressed at 16 bits. */
++		blackLevel_ = 4096;
++		gain_ = AnalogueGainLinear{ 1, 0, 0, 16 };
++	}
++};
++REGISTER_CAMERA_SENSOR_HELPER("ov02b10-macro", CameraSensorHelperOv02b10Macro)
++
++class CameraSensorHelperOv64bMain : public CameraSensorHelper
++{
++public:
++	CameraSensorHelperOv64bMain()
++	{
++		/* 64 at 10 bits, expressed at 16 bits. */
++		blackLevel_ = 4096;
++		gain_ = AnalogueGainLinear{ 1, 0, 0, 256 };
++	}
++};
++REGISTER_CAMERA_SENSOR_HELPER("ov64b-main", CameraSensorHelperOv64bMain)
++
+ class CameraSensorHelperImx355 : public CameraSensorHelper
+ {
+ public:
